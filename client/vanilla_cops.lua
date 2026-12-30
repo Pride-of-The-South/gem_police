@@ -33,8 +33,126 @@ local POLICE_DISPATCH_SERVICES = {
 
 local vanillaActive       = false
 local hasEngagedThisChase = false
+local lethalAuthorized    = false
 local lastWantedSyncAt    = 0
 local lastEscalationSent  = 0
+local tunedCops           = {} -- [ped] = 'nonlethal' | 'lethal'
+
+RegisterNetEvent('gem_police:setLethalAuthorized', function(pId, authorized)
+    local pursuit = GemPoliceClient.GetPursuit()
+    if pId and pursuit.id and pursuit.id ~= pId then return end
+    local nextVal = (authorized == true)
+    if nextVal and not lethalAuthorized and GemPoliceClient.Notify then
+        GemPoliceClient.Notify('Police authorized lethal force!')
+    end
+    lethalAuthorized = nextVal
+end)
+
+local function isLethalForceActive(stars)
+    if lethalAuthorized then return true end
+    return (tonumber(stars) or 0) > (Config.NonLethalMaxStars or 2)
+end
+
+local LETHAL_COP_WEAPONS = {
+    `WEAPON_PISTOL`,
+    `WEAPON_COMBATPISTOL`,
+    `WEAPON_PUMPSHOTGUN`,
+    `WEAPON_CARBINERIFLE`,
+    `WEAPON_SMG`,
+    `WEAPON_HEAVYPISTOL`,
+}
+
+local function copHasLethalWeapon(cop)
+    for i = 1, #LETHAL_COP_WEAPONS do
+        if HasPedGotWeapon(cop, LETHAL_COP_WEAPONS[i], false) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Swap patrol officers to Tasers/Nightsticks at low stars and chill out GTA's instant laser-beam AI!
+local function tuneVanillaCops(isLethal, stars)
+    local peds = GetGamePool('CPed')
+    local pPos = GetEntityCoords(PlayerPedId())
+    local nonLethalWep = Config.NonLethalWeapon or `WEAPON_STUNGUN`
+    local backupWep    = Config.NonLethalBackupWeapon or `WEAPON_NIGHTSTICK`
+    local seen = {}
+
+    for i = 1, #peds do
+        local cop = peds[i]
+        if DoesEntityExist(cop) and not IsEntityDead(cop) and not IsPedAPlayer(cop) and GetPedType(cop) == 6 then
+            seen[cop] = true
+            local dist = #(GetEntityCoords(cop) - pPos)
+            if dist <= 145.0 then
+                if not NetworkHasControlOfEntity(cop) then
+                    if not isLethal and dist <= 45.0 and copHasLethalWeapon(cop) then
+                        NetworkRequestControlOfEntity(cop)
+                    end
+                else
+                    local prevMode = tunedCops[cop]
+                    if not isLethal then
+                        local inVeh  = IsPedInAnyVehicle(cop, false)
+                        local curWep = GetSelectedPedWeapon(cop)
+                        local needsSwap = (prevMode ~= 'nonlethal')
+                            or copHasLethalWeapon(cop)
+                            or (not inVeh and curWep ~= nonLethalWep and curWep ~= backupWep)
+                        if needsSwap then
+                            RemoveAllPedWeapons(cop, true)
+                            GiveWeaponToPed(cop, backupWep, 1, false, false)
+                            GiveWeaponToPed(cop, nonLethalWep, 100, false, not inVeh)
+                            if not inVeh then
+                                SetCurrentPedWeapon(cop, nonLethalWep, true)
+                            end
+                            SetPedInfiniteAmmo(cop, true, nonLethalWep)
+                            SetPedCombatAttributes(cop, 2, false)  -- No drive-by gunfire from cruisers
+                            SetPedCombatAttributes(cop, 46, true)
+                            SetPedCombatRange(cop, 0)              -- Close range (~10-14m) instead of sniping
+                            SetPedAccuracy(cop, Config.CopNonLethalAccuracy or 22)
+                            SetPedShootRate(cop, Config.CopNonLethalShootRate or 85)
+                            SetPedFiringPattern(cop, `FIRING_PATTERN_SINGLE_SHOT`)
+                            tunedCops[cop] = 'nonlethal'
+                        end
+                    elseif prevMode ~= 'lethal' then
+                        if prevMode == 'nonlethal' then
+                            -- Upgrade previously taser-armed officers back to service firearms
+                            RemoveAllPedWeapons(cop, true)
+                            local lethalWep = ((stars or 3) >= 4) and `WEAPON_CARBINERIFLE` or `WEAPON_COMBATPISTOL`
+                            GiveWeaponToPed(cop, lethalWep, 180, false, true)
+                            SetCurrentPedWeapon(cop, lethalWep, true)
+                        end
+                        SetPedCombatAttributes(cop, 2, (stars or 3) >= 3)
+                        SetPedCombatRange(cop, 1)
+                        SetPedAccuracy(cop, Config.CopLethalAccuracy or 35)
+                        SetPedShootRate(cop, Config.CopLethalShootRate or 155)
+                        SetPedFiringPattern(cop, `FIRING_PATTERN_BURST_FIRE`)
+                        tunedCops[cop] = 'lethal'
+                    end
+                end
+            end
+        end
+    end
+
+    -- Prune despawned ped handles so table never grows
+    for cop in pairs(tunedCops) do
+        if not seen[cop] then
+            tunedCops[cop] = nil
+        end
+    end
+end
+
+local function hasCopWithinDist(origin, maxDist)
+    local peds = GetGamePool('CPed')
+    for i = 1, #peds do
+        local cop = peds[i]
+        if DoesEntityExist(cop) and not IsEntityDead(cop) and not IsPedAPlayer(cop) and GetPedType(cop) == 6 then
+            if #(GetEntityCoords(cop) - origin) <= maxDist then
+                return true
+            end
+        end
+    end
+    return false
+end
 
 local function configureDispatchServices(enablePolice)
     for id, isPoliceService in pairs(POLICE_DISPATCH_SERVICES) do
@@ -61,6 +179,8 @@ local function disengageVanillaCops()
         configureDispatchServices(false)
     end
     hasEngagedThisChase = false
+    lethalAuthorized    = false
+    tunedCops           = {}
 end
 
 local function engageVanillaCops(stars)
@@ -76,6 +196,9 @@ local function engageVanillaCops(stars)
     SetPoliceIgnorePlayer(pid, false)
     SetDispatchCopsForPlayer(pid, true)
     SetPoliceRadarBlips(Config.ShowCopBlips == true)
+    local diff = (Config.CopWantedDifficulty and Config.CopWantedDifficulty[targetStars]) or 0.35
+    SetWantedLevelDifficulty(pid, diff)
+    SetPedMinGroundTimeForStungun(PlayerPedId(), Config.NonLethalStunMs or 3200)
 
     local nativeStars = GetPlayerWantedLevel(pid)
     if nativeStars < targetStars then
@@ -147,6 +270,43 @@ CreateThread(function()
     end
 end)
 
+-- Escalate from Taser -> Lethal if a wanted suspect fires a real firearm near responding cops
+CreateThread(function()
+    if (Config.NpcCopEngine or 'vanilla') ~= 'vanilla' then return end
+    while true do
+        local wanted = GemPoliceClient.GetWanted()
+        local ped    = PlayerPedId()
+        if GemPoliceClient.GetCopMode() ~= 'npc'
+            or wanted.stars <= 0
+            or wanted.state == 'none'
+            or wanted.state == 'heat'
+            or wanted.state == 'heat_unknown'
+            or not Config.LethalEscalatesOnShots
+            or isLethalForceActive(wanted.stars) then
+            Wait(400)
+        elseif not IsPedArmed(ped, 4) then
+            Wait(200)
+        else
+            if IsPedShooting(ped) and GetSelectedPedWeapon(ped) ~= (Config.NonLethalWeapon or `WEAPON_STUNGUN`) then
+                if hasCopWithinDist(GetEntityCoords(ped), Config.LethalShotDetectDist or 80.0) then
+                    lethalAuthorized = true
+                    local pursuit = GemPoliceClient.GetPursuit()
+                    if pursuit.id then
+                        TriggerServerEvent('gem_police:authorizeLethal', pursuit.id)
+                    elseif GemPoliceClient.Notify then
+                        GemPoliceClient.Notify('Shots fired — police authorized lethal force!')
+                    end
+                    Wait(500)
+                else
+                    Wait(150)
+                end
+            else
+                Wait(0)
+            end
+        end
+    end
+end)
+
 -- Main hybrid Vanilla Cops <-> GTA 6 Wanted / Heat Zone synchronization loop
 CreateThread(function()
     if (Config.NpcCopEngine or 'vanilla') ~= 'vanilla' then return end
@@ -213,6 +373,9 @@ CreateThread(function()
             lastWantedSyncAt = now
             engageVanillaCops(wanted.stars)
         end
+
+        -- Continuously enforce taser loadout / calm combat profile on nearby vanilla cops
+        tuneVanillaCops(isLethalForceActive(wanted.stars), wanted.stars)
 
         -- Pursuit controller (or solo player) drives the GTA 6 LOS / Search Perimeter -> Heat transition
         local drivesState = (not pursuit.id) or (pursuit.isController == true)

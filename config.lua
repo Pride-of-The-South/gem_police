@@ -26,6 +26,33 @@ Config.NpcCopEngine = 'vanilla'
 Config.DisableVanillaCops = false
 
 -- =============================================================================
+-- COP AGGRESSION & LESS-LETHAL FORCE ESCALATION (TASERS -> LETHAL)
+-- =============================================================================
+-- Up to NonLethalMaxStars (default 2★), responding patrol cops use Tasers &
+-- Nightsticks, do NOT shoot from cruisers, and have calmer accuracy/shoot rate.
+-- Lethal firearms unlock automatically at 3★+ OR if a suspect opens fire near
+-- responding officers during the chase.
+Config.NonLethalMaxStars      = 2     -- 1★ & 2★ = Taser / Nightstick patrol response
+Config.NonLethalWeapon        = `WEAPON_STUNGUN`
+Config.NonLethalBackupWeapon  = `WEAPON_NIGHTSTICK`
+Config.NonLethalStunMs        = 3200  -- Fair taser ground stun duration (ms)
+Config.LethalEscalatesOnShots = true  -- Shooting a firearm near cops authorizes lethal force
+Config.LethalShotDetectDist   = 80.0  -- Distance (m) to cops for gunfire to escalate force
+
+-- Calmed combat tuning (prevents instant laser-beam mag dumping on arrival)
+Config.CopNonLethalAccuracy   = 22    -- Calm taser accuracy (0-100)
+Config.CopLethalAccuracy      = 35    -- Fair gunfight accuracy at 3★+ / lethal
+Config.CopNonLethalShootRate  = 85    -- Slower taser cadence (prevents chain-tazing)
+Config.CopLethalShootRate     = 155   -- Realistic burst cadence when lethal is authorized
+Config.CopWantedDifficulty    = {     -- Scales Rockstar native dispatch aggression (0.0-1.0)
+    [1] = 0.20,
+    [2] = 0.30,
+    [3] = 0.55,
+    [4] = 0.75,
+    [5] = 0.92,
+}
+
+-- =============================================================================
 -- GTA 6 WANTED / HEAT TIMERS & MAP ZONE
 -- =============================================================================
 Config.ShowCopBlips         = false  -- Hide individual cop/chopper blips from suspects (true = show classic blips)

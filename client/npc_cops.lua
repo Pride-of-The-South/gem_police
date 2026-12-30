@@ -204,21 +204,31 @@ local function getClosestMember(origin, memberPeds)
 end
 
 local function configureCopPed(cop, stars, isHeliCrew)
+    local isLethal = (stars or 1) > (Config.NonLethalMaxStars or 2)
     SetEntityAsMissionEntity(cop, true, true)
     SetPedRelationshipGroupHash(cop, copGroupHash)
     SetPedAsCop(cop, true)
     SetBlockingOfNonTemporaryEvents(cop, true)
     SetPedFleeAttributes(cop, 0, false)
-    SetPedCombatAttributes(cop, 46, true) -- Always fight
-    SetPedCombatAttributes(cop, 5, true)  -- Fight armed peds
-    SetPedCombatAttributes(cop, 2, true)  -- Can do drive-bys
-    SetPedCombatAttributes(cop, 1, true)  -- Can use vehicles
-    SetPedCombatAbility(cop, 2)
-    SetPedAccuracy(cop, (stars >= 4) and 52 or 38)
+    SetPedCombatAttributes(cop, 46, true)      -- Always fight/pursue
+    SetPedCombatAttributes(cop, 5, true)       -- Fight armed peds
+    SetPedCombatAttributes(cop, 2, isLethal)   -- Drive-bys only when lethal authorized
+    SetPedCombatAttributes(cop, 1, true)       -- Can use vehicles
+    SetPedCombatAbility(cop, isLethal and 2 or 1)
+    SetPedCombatRange(cop, isLethal and 1 or 0)
+    SetPedAccuracy(cop, isLethal and (Config.CopLethalAccuracy or 35) or (Config.CopNonLethalAccuracy or 22))
+    SetPedShootRate(cop, isLethal and (Config.CopLethalShootRate or 155) or (Config.CopNonLethalShootRate or 85))
+    SetPedFiringPattern(cop, isLethal and `FIRING_PATTERN_BURST_FIRE` or `FIRING_PATTERN_SINGLE_SHOT`)
     SetPedCanSwitchWeapon(cop, true)
+    if not isLethal and not isHeliCrew then
+        RemoveAllPedWeapons(cop, true)
+        GiveWeaponToPed(cop, Config.NonLethalBackupWeapon or `WEAPON_NIGHTSTICK`, 1, false, false)
+        GiveWeaponToPed(cop, Config.NonLethalWeapon or `WEAPON_STUNGUN`, 100, false, true)
+        SetCurrentPedWeapon(cop, Config.NonLethalWeapon or `WEAPON_STUNGUN`, true)
+    end
     if not isHeliCrew then
         SetDriverAbility(cop, 1.0)
-        SetDriverAggressiveness(cop, 1.0)
+        SetDriverAggressiveness(cop, 0.85)
         SetDriveTaskMaxCruiseSpeed(cop, 60.0)
     end
 end

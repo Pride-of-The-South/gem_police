@@ -248,19 +248,23 @@ local function ReportCrime(src, data)
                 playerPursuit[src] = p.id
                 p.stars = math.max(p.stars, payload.stars)
                 p.lastCoords = payload.coords
+                if p.stars > (Config.NonLethalMaxStars or 2) then
+                    p.lethalAuthorized = true
+                end
                 syncCrewState(p)
             else
                 local id = nextPursuitId
                 nextPursuitId = nextPursuitId + 1
                 p = {
-                    id         = id,
-                    controller = src,
-                    members    = { [src] = true },
-                    stars      = payload.stars,
-                    state      = 'responding',
-                    lastCoords = payload.coords,
-                    units      = {},
-                    copKills   = 0,
+                    id               = id,
+                    controller       = src,
+                    members          = { [src] = true },
+                    stars            = payload.stars,
+                    state            = 'responding',
+                    lastCoords       = payload.coords,
+                    units            = {},
+                    copKills         = 0,
+                    lethalAuthorized = (payload.stars > (Config.NonLethalMaxStars or 2)),
                 }
                 pursuits[id] = p
                 playerPursuit[src] = id
@@ -268,6 +272,9 @@ local function ReportCrime(src, data)
 
             local members = getMemberList(p)
             TriggerClientEvent('gem_police:joinPursuit', src, p.id, p.controller == src, p.stars, p.state, p.lastCoords, p.units, members)
+            if p.lethalAuthorized then
+                TriggerClientEvent('gem_police:setLethalAuthorized', src, p.id, true)
+            end
 
             if p.controller and GetPlayerPing(p.controller) > 0 then
                 TriggerClientEvent('gem_police:dispatchNpcUnits', p.controller, {
@@ -370,7 +377,21 @@ RegisterNetEvent('gem_police:syncStarEscalation', function(pursuitId, newStars)
     local s = math.max(1, math.min(5, math.floor(tonumber(newStars) or 1)))
     if s > p.stars then
         p.stars = s
+        if p.stars > (Config.NonLethalMaxStars or 2) and not p.lethalAuthorized then
+            p.lethalAuthorized = true
+            broadcastPursuit(p, 'gem_police:setLethalAuthorized', p.id, true)
+        end
         syncCrewState(p)
+    end
+end)
+
+RegisterNetEvent('gem_police:authorizeLethal', function(pursuitId)
+    local src = source
+    local p = (pursuitId and pursuits[pursuitId]) or (playerPursuit[src] and pursuits[playerPursuit[src]])
+    if not p or not p.members[src] then return end
+    if not p.lethalAuthorized then
+        p.lethalAuthorized = true
+        broadcastPursuit(p, 'gem_police:setLethalAuthorized', p.id, true)
     end
 end)
 
