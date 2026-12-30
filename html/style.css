@@ -1,0 +1,165 @@
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    background: transparent;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    font-family: "Bahnschrift", "DIN Condensed", "Roboto Condensed", "Segoe UI", Arial, sans-serif;
+}
+
+.wanted-hud {
+    position: fixed;
+    top: 28px;
+    right: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 7px;
+    opacity: 0;
+    transform: translate3d(14px, -4px, 0);
+    transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wanted-hud.visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+
+/* ============================================================================
+   5-STAR ROW (6 GTA 6 STATES)
+   ============================================================================ */
+.stars-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.star-svg {
+    width: 28px;
+    height: 28px;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
+    transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+/* State: responding (solid muted grey) */
+.state-responding .star-poly {
+    fill: #9da3ae;
+    stroke: #1b1d24;
+    stroke-width: 1.1;
+}
+
+/* State: unknown (hollow crisp white outline) */
+.state-unknown .star-poly {
+    fill: rgba(0, 0, 0, 0.32);
+    stroke: #ffffff;
+    stroke-width: 1.9;
+}
+
+/* State: pursuit (solid bright white with glow) */
+.state-pursuit .star-poly {
+    fill: #ffffff;
+    stroke: #141418;
+    stroke-width: 0.9;
+}
+.state-pursuit .star-svg {
+    filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.45)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
+
+/* State: lost (gently pulsing grey) */
+.state-lost .star-poly {
+    fill: #a1a8b5;
+    stroke: #181a20;
+    stroke-width: 1.0;
+}
+.state-lost .stars-row {
+    animation: lostPulse 1.35s ease-in-out infinite;
+}
+@keyframes lostPulse {
+    0%, 100% { opacity: 1.0; }
+    50%      { opacity: 0.42; }
+}
+
+/* State: heat (solid crimson red) */
+.state-heat .star-poly {
+    fill: #c61a20;
+    stroke: #2a0406;
+    stroke-width: 1.0;
+}
+.state-heat .star-svg {
+    filter: drop-shadow(0 0 8px rgba(220, 38, 38, 0.45)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
+
+/* State: heat_unknown (hollow crimson outline) */
+.state-heat_unknown .star-poly {
+    fill: rgba(26, 4, 6, 0.42);
+    stroke: #ef4444;
+    stroke-width: 1.9;
+}
+.state-heat_unknown .star-svg {
+    filter: drop-shadow(0 0 7px rgba(239, 68, 68, 0.42)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
+
+/* Subtle status caption directly under stars */
+.state-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: rgba(242, 244, 248, 0.9);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    margin-top: -2px;
+}
+
+.state-heat .state-label,
+.state-heat_unknown .state-label {
+    color: #f87171;
+}
+
+.state-responding .state-label,
+.state-lost .state-label {
+    color: #cbd5e1;
+}
+
+/* ============================================================================
+   7 CRIMSON CIRCULAR EVIDENCE BADGES (MATCHING REFERENCE)
+   ============================================================================ */
+.evidence-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-height: 0;
+}
+
+.ev-badge {
+    display: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #a51319 0%, #8b0d12 65%, #63070b 100%);
+    border: 2px solid #160405;
+    box-shadow:
+        0 3px 10px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 130, 130, 0.25);
+    align-items: center;
+    justify-content: center;
+    animation: badgePop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ev-badge.active {
+    display: flex;
+}
+
+.ev-badge svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+
+@keyframes badgePop {
+    0%   { opacity: 0; transform: scale(0.65); }
+    100% { opacity: 1; transform: scale(1.0); }
+}
