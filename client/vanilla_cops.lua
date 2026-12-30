@@ -36,7 +36,8 @@ local hasEngagedThisChase = false
 local lethalAuthorized    = false
 local lastWantedSyncAt    = 0
 local lastEscalationSent  = 0
-local tunedCops           = {} -- [ped] = 'nonlethal' | 'lethal'
+local lastCalloutAt       = 0
+local tunedCops           = {} -- [ped] = { mode = 'nonlethal'|'lethal', drawnOnFoot = bool, stance = 'advance'|'perimeter' }
 
 RegisterNetEvent('gem_police:setLethalAuthorized', function(pId, authorized)
     local pursuit = GemPoliceClient.GetPursuit()
@@ -80,18 +81,46 @@ local function stripLethalWeapons(cop)
     end
 end
 
--- Swap patrol officers cleanly to Tasers at low stars without interrupting movement/draw anims!
-local function tuneVanillaCops(isLethal, stars)
-    local peds = GetGamePool('CPed')
-    local pPos = GetEntityCoords(PlayerPedId())
+local PERIMETER_CALLOUTS = {
+    'CRIMINAL_WARNING',
+    'STOP_THE_CAR',
+    'SUSPECT_SPOTTED',
+}
+
+-- Single-pass CPed scanner: tunes cop weapons/tactical interior perimeter stance AND checks crew LOS
+-- in ONE GetGamePool('CPed') pass per 400ms tick (halves active pursuit resmon!).
+local function processVanillaCopsPass(isLethal, stars, memberPeds, checkSight)
+    local peds         = GetGamePool('CPed')
+    local me           = PlayerPedId()
+    local pPos         = GetEntityCoords(me)
+    local myInterior   = GetInteriorFromEntity(me)
+    local inStandoff   = (myInterior ~= 0) and not isLethal
     local nonLethalWep = Config.NonLethalWeapon or `WEAPON_STUNGUN`
-    local seen = {}
+    local groundSight  = Config.NpcSightDist or 52.0
+    local heliSight    = Config.NpcHeliSightDist or 130.0
+    local now          = GetGameTimer()
+    local seen         = {}
+    local anySeen      = false
+    local seenPed      = nil
+    local didCallout   = false
+
+    -- Pre-cache crew member positions once outside the ped loop
+    local memberCoords = nil
+    if checkSight and memberPeds and #memberPeds > 0 then
+        memberCoords = {}
+        for m = 1, #memberPeds do
+            memberCoords[m] = GetEntityCoords(memberPeds[m])
+        end
+    end
 
     for i = 1, #peds do
         local cop = peds[i]
         if DoesEntityExist(cop) and not IsEntityDead(cop) and not IsPedAPlayer(cop) and GetPedType(cop) == 6 then
             seen[cop] = true
-            local dist = #(GetEntityCoords(cop) - pPos)
+            local cPos = GetEntityCoords(cop)
+            local dist = #(cPos - pPos)
+
+            -- 1. Tactical loadout & interior-standoff perimeter tuning
             if dist <= 145.0 then
                 if not NetworkHasControlOfEntity(cop) then
                     if not isLethal and dist <= 45.0 and copHasLethalWeapon(cop) then
@@ -99,8 +128,11 @@ local function tuneVanillaCops(isLethal, stars)
                     end
                 else
                     local state = tunedCops[cop]
+                    local inVeh = IsPedInAnyVehicle(cop, false)
+                    local copOutsideStandoff = inStandoff and not inVeh and (GetInteriorFromEntity(cop) ~= myInterior) and dist <= 32.0
+                    local wantStance = copOutsideStandoff and 'perimeter' or 'advance'
+
                     if not isLethal then
-                        local inVeh    = IsPedInAnyVehicle(cop, false)
                         local hasTaser = HasPedGotWeapon(cop, nonLethalWep, false)
                         local hasGun   = copHasLethalWeapon(cop)
 
@@ -113,26 +145,47 @@ local function tuneVanillaCops(isLethal, stars)
                             SetPedInfiniteAmmo(cop, true, nonLethalWep)
                             SetPedInfiniteAmmoClip(cop, true)
                             SetPedCanSwitchWeapon(cop, false)      -- Stops AI oscillating unarmed <-> taser!
-                            SetPedCombatAttributes(cop, 0, false)  -- Advance instead of camping behind cover
                             SetPedCombatAttributes(cop, 2, false)  -- No drive-by shooting from cruisers
                             SetPedCombatAttributes(cop, 5, true)   -- Engage armed/unarmed suspects
                             SetPedCombatAttributes(cop, 46, true)  -- Always pursue/fight
-                            SetPedCombatMovement(cop, 2)           -- CM_WillAdvance: sprint cleanly toward suspect
-                            SetPedCombatRange(cop, 0)              -- CR_Near: close into ~6-8m stun-gun range!
                             SetPedAccuracy(cop, Config.CopNonLethalAccuracy or 34)
                             SetPedShootRate(cop, Config.CopNonLethalShootRate or 240)
                             if not inVeh then
                                 SetCurrentPedWeapon(cop, nonLethalWep, true)
                             end
-                            tunedCops[cop] = { mode = 'nonlethal', drawnOnFoot = not inVeh }
+                            state = { mode = 'nonlethal', drawnOnFoot = not inVeh, stance = nil }
+                            tunedCops[cop] = state
                         elseif not inVeh and not state.drawnOnFoot then
-                            -- Cop just exited patrol car -> draw taser ONCE cleanly without resetting anims
                             SetCurrentPedWeapon(cop, nonLethalWep, true)
                             state.drawnOnFoot = true
                         end
+
+                        -- Dynamic stance flip: hold cruiser/doorframe cover outside an active store robbery
+                        -- instead of conga-lining blindly into the doorway; sprint & pursue once suspect exits!
+                        if state.stance ~= wantStance then
+                            state.stance = wantStance
+                            if wantStance == 'perimeter' then
+                                SetPedCombatAttributes(cop, 0, true)  -- Use cover behind cruisers/doorframes
+                                SetPedCombatAttributes(cop, 1, true)  -- Use vehicle as cover
+                                SetPedCombatMovement(cop, 1)          -- CM_Defensive: hold perimeter outside entrance
+                                SetPedCombatRange(cop, 1)             -- CR_Medium: hold perimeter line
+                            else
+                                SetPedCombatAttributes(cop, 0, false) -- Advance cleanly in open-world chase
+                                SetPedCombatAttributes(cop, 1, false)
+                                SetPedCombatMovement(cop, 2)          -- CM_WillAdvance
+                                SetPedCombatRange(cop, 0)             -- CR_Near: close into ~6-8m stun-gun range
+                            end
+                        end
+
+                        -- Periodic authentic police standoff warning callout outside the store
+                        if wantStance == 'perimeter' and not didCallout and dist <= 26.0 and (now - lastCalloutAt) >= 9500 then
+                            lastCalloutAt = now
+                            didCallout = true
+                            local line = PERIMETER_CALLOUTS[math.random(1, #PERIMETER_CALLOUTS)]
+                            pcall(PlayPedAmbientSpeechNative, cop, line, 'SPEECH_PARAMS_FORCE_SHOUTED')
+                        end
                     elseif not state or state.mode ~= 'lethal' then
                         if state and state.mode == 'nonlethal' then
-                            -- Upgrade previously taser-armed officers back to service firearms
                             RemoveWeaponFromPed(cop, nonLethalWep)
                             local lethalWep = ((stars or 3) >= 4) and `WEAPON_CARBINERIFLE` or `WEAPON_COMBATPISTOL`
                             GiveWeaponToPed(cop, lethalWep, 180, false, true)
@@ -140,13 +193,27 @@ local function tuneVanillaCops(isLethal, stars)
                         end
                         SetPedCanSwitchWeapon(cop, true)
                         SetPedCombatAttributes(cop, 0, true)
+                        SetPedCombatAttributes(cop, 1, true)
                         SetPedCombatAttributes(cop, 2, (stars or 3) >= 3)
                         SetPedCombatMovement(cop, 2)
                         SetPedCombatRange(cop, 1)
                         SetPedAccuracy(cop, Config.CopLethalAccuracy or 35)
                         SetPedShootRate(cop, Config.CopLethalShootRate or 155)
                         SetPedFiringPattern(cop, `FIRING_PATTERN_BURST_FIRE`)
-                        tunedCops[cop] = { mode = 'lethal', drawnOnFoot = true }
+                        tunedCops[cop] = { mode = 'lethal', drawnOnFoot = true, stance = 'advance' }
+                    end
+                end
+            end
+
+            -- 2. Crew sight check (in the exact same CPed loop -> zero duplicate pool scan!)
+            if checkSight and not anySeen and memberCoords then
+                local inHeli  = IsPedInAnyHeli(cop)
+                local maxDist = inHeli and heliSight or groundSight
+                for m = 1, #memberPeds do
+                    if #(cPos - memberCoords[m]) <= maxDist and HasEntityClearLosToEntity(cop, memberPeds[m], 17) then
+                        anySeen = true
+                        seenPed = memberPeds[m]
+                        break
                     end
                 end
             end
@@ -159,6 +226,8 @@ local function tuneVanillaCops(isLethal, stars)
             tunedCops[cop] = nil
         end
     end
+
+    return anySeen, seenPed
 end
 
 local function hasCopWithinDist(origin, maxDist)
@@ -399,15 +468,14 @@ CreateThread(function()
             engageVanillaCops(wanted.stars)
         end
 
-        -- Continuously enforce taser loadout / calm combat profile on nearby vanilla cops
-        tuneVanillaCops(isLethalForceActive(wanted.stars), wanted.stars)
+        -- Single-pass tuning + crew LOS sight check (halves active pursuit GetGamePool cost!)
+        local drivesState = (not pursuit.id) or (pursuit.isController == true)
+        local memberPeds  = drivesState and getCrewPeds() or nil
+        local anySeen, seenPed = processVanillaCopsPass(isLethalForceActive(wanted.stars), wanted.stars, memberPeds, drivesState)
 
         -- Pursuit controller (or solo player) drives the GTA 6 LOS / Search Perimeter -> Heat transition
-        local drivesState = (not pursuit.id) or (pursuit.isController == true)
         if drivesState then
-            local memberPeds = getCrewPeds()
-            local anySeen, seenPed = checkVanillaCopSight(memberPeds)
-            local primaryPed = seenPed or memberPeds[1] or ped
+            local primaryPed = seenPed or (memberPeds and memberPeds[1]) or ped
             local pPos = GetEntityCoords(primaryPed)
 
             if anySeen then
