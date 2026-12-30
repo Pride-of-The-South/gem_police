@@ -35,7 +35,19 @@ Config.DisableVanillaCops = false
 Config.NonLethalMaxStars      = 2     -- 1★ & 2★ = Taser / Nightstick patrol response
 Config.NonLethalWeapon        = `WEAPON_STUNGUN`
 Config.NonLethalBackupWeapon  = `WEAPON_NIGHTSTICK`
-Config.NonLethalStunMs        = 3200  -- Fair taser ground stun duration (ms)
+Config.NonLethalStunMs        = 4200  -- Fair taser ground stun duration (ms) so officers can close in to cuff
+
+-- =============================================================================
+-- BUSTED / ARREST ENDGAME SEQUENCE
+-- =============================================================================
+Config.Busted = {
+    enabled          = true,
+    stunWindowMs     = 6200,  -- Window after getting tased where a closing officer can bust you
+    arrestSearchDist = 26.0,  -- Distance (m) within which the nearest officer rushes in to arrest
+    bustDist         = 2.65,  -- Distance (m) at which the officer grabs & handcuffs you
+    cornerBustSec    = 2.8,   -- Seconds standing cornered/stationary beside an officer before arrest
+    bustedHoldMs     = 3400,  -- How long the custom BUSTED screen stays visible before station TP
+}
 Config.LethalEscalatesOnShots = true  -- Shooting a firearm near cops authorizes lethal force
 Config.LethalShotDetectDist   = 80.0  -- Distance (m) to cops for gunfire to escalate force
 
@@ -84,73 +96,81 @@ Config.NpcPitMinStars     = 2      -- Aggressive PIT / ramming maneuvers at 2★
 Config.NpcWaveCooldownMs  = 14000  -- Minimum ms between reinforcement spawns
 Config.NpcRecycleDist     = 265.0  -- Ground cruisers farther than this get recycled ahead
 
--- Nearest real GTA V police stations (cruisers roll out of station bays when in range)
+-- Nearest real GTA V police stations (cruisers roll out of bays; bookingPos = BUSTED drop-off)
 Config.PoliceStations = {
     {
-        name   = 'Davis Sheriff',
-        center = vector3(360.8, -1584.2, 29.3),
-        spawns = {
+        name       = 'Davis Sheriff Station',
+        center     = vector3(360.8, -1584.2, 29.3),
+        bookingPos = vector4(359.57, -1584.57, 29.29, 230.0),
+        spawns     = {
             vector4(383.5, -1613.5, 29.3, 230.0),
             vector4(392.2, -1620.8, 29.3, 230.0),
             vector4(373.4, -1606.2, 29.3, 50.0),
         },
     },
     {
-        name   = 'Mission Row PD',
-        center = vector3(428.9, -981.1, 30.7),
-        spawns = {
+        name       = 'Mission Row PD',
+        center     = vector3(428.9, -981.1, 30.7),
+        bookingPos = vector4(434.74, -981.61, 30.71, 90.0),
+        spawns     = {
             vector4(407.5, -993.5, 29.3, 90.0),
             vector4(407.5, -986.2, 29.3, 90.0),
             vector4(436.2, -1019.0, 28.7, 90.0),
         },
     },
     {
-        name   = 'La Mesa PD',
-        center = vector3(825.8, -1290.1, 28.2),
-        spawns = {
+        name       = 'La Mesa PD',
+        center     = vector3(825.8, -1290.1, 28.2),
+        bookingPos = vector4(826.80, -1290.00, 28.24, 90.0),
+        spawns     = {
             vector4(831.4, -1264.8, 26.3, 270.0),
             vector4(822.1, -1258.5, 26.3, 180.0),
             vector4(844.5, -1272.2, 26.3, 270.0),
         },
     },
     {
-        name   = 'Vespucci PD',
-        center = vector3(-1096.9, -849.6, 4.9),
-        spawns = {
+        name       = 'Vespucci PD',
+        center     = vector3(-1096.9, -849.6, 4.9),
+        bookingPos = vector4(-1107.56, -846.92, 19.32, 310.0),
+        spawns     = {
             vector4(-1115.6, -862.5, 13.5, 35.0),
             vector4(-1121.8, -856.2, 13.5, 35.0),
             vector4(-1062.4, -852.0, 4.9, 215.0),
         },
     },
     {
-        name   = 'Del Perro PD',
-        center = vector3(-1631.9, -1016.2, 13.1),
-        spawns = {
+        name       = 'Del Perro PD',
+        center     = vector3(-1631.9, -1016.2, 13.1),
+        bookingPos = vector4(-1632.24, -1015.48, 13.12, 320.0),
+        spawns     = {
             vector4(-1622.4, -1001.2, 13.0, 320.0),
             vector4(-1631.8, -994.6, 13.0, 320.0),
         },
     },
     {
-        name   = 'Vinewood PD',
-        center = vector3(639.0, 1.5, 82.8),
-        spawns = {
+        name       = 'Vinewood PD',
+        center     = vector3(639.0, 1.5, 82.8),
+        bookingPos = vector4(638.50, 1.75, 82.79, 250.0),
+        spawns     = {
             vector4(615.5, 13.2, 82.7, 160.0),
             vector4(624.1, 22.8, 82.7, 70.0),
             vector4(548.2, -29.5, 70.6, 200.0),
         },
     },
     {
-        name   = 'Sandy Shores Sheriff',
-        center = vector3(1853.4, 3687.2, 34.3),
-        spawns = {
+        name       = 'Sandy Shores Sheriff',
+        center     = vector3(1853.4, 3687.2, 34.3),
+        bookingPos = vector4(1855.10, 3683.50, 34.27, 210.0),
+        spawns     = {
             vector4(1867.5, 3695.0, 33.7, 210.0),
             vector4(1856.2, 3706.8, 33.2, 120.0),
         },
     },
     {
-        name   = 'Paleto Bay Sheriff',
-        center = vector3(-448.1, 6012.7, 31.7),
-        spawns = {
+        name       = 'Paleto Bay Sheriff',
+        center     = vector3(-448.1, 6012.7, 31.7),
+        bookingPos = vector4(-443.50, 6016.30, 31.72, 315.0),
+        spawns     = {
             vector4(-463.8, 6025.2, 31.3, 225.0),
             vector4(-472.4, 6017.1, 31.3, 315.0),
         },

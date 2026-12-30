@@ -10,6 +10,7 @@
 local copMode      = 'npc'
 local copCount     = 0
 local isLocalCop   = false
+local isBusting    = false
 
 local wanted = {
     stars         = 0,
@@ -46,11 +47,15 @@ local lastCrewCheckAt     = 0
 local maskHintShown       = false
 local savedMask           = { drawable = 52, texture = 0 }
 
--- Shared table for sibling client script (client/npc_cops.lua)
+-- Shared table for sibling client scripts (vanilla_cops.lua, npc_cops.lua, busted.lua)
 GemPoliceClient = {
     GetCopMode = function() return copMode end,
     GetWanted  = function() return wanted end,
     GetPursuit = function() return pursuit end,
+    IsBusting  = function() return isBusting end,
+    SetBusting = function(val)
+        isBusting = (val == true)
+    end,
     SetPursuit = function(info)
         if type(info) == 'table' then
             pursuit = info
@@ -148,7 +153,7 @@ end
 
 local function pushHud()
     local paused = IsPauseMenuActive()
-    if paused then
+    if paused or isBusting then
         SendNUIMessage({ action = 'wanted', stars = 0, state = 'none', evidence = {} })
         return
     end

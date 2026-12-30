@@ -163,3 +163,150 @@ html, body {
     0%   { opacity: 0; transform: scale(0.65); }
     100% { opacity: 1; transform: scale(1.0); }
 }
+
+/* ============================================================================
+   CUSTOM CINEMATIC "BUSTED" ENDGAME SCREEN
+   ============================================================================ */
+.busted-overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.busted-overlay.visible {
+    opacity: 1;
+}
+
+.busted-vignette {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(ellipse at center, rgba(6, 10, 18, 0.16) 28%, rgba(4, 6, 12, 0.82) 100%);
+}
+
+.busted-glow {
+    position: absolute;
+    width: 58vw;
+    height: 58vh;
+    border-radius: 50%;
+    filter: blur(110px);
+    opacity: 0;
+}
+
+.busted-glow-red {
+    left: -14vw;
+    top: -12vh;
+    background: rgba(220, 38, 38, 0.42);
+}
+
+.busted-glow-blue {
+    right: -14vw;
+    bottom: -12vh;
+    background: rgba(37, 99, 235, 0.44);
+}
+
+.busted-overlay.visible .busted-glow-red {
+    animation: sirenRed 1.4s ease-in-out infinite alternate;
+}
+
+.busted-overlay.visible .busted-glow-blue {
+    animation: sirenBlue 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes sirenRed {
+    0%   { opacity: 0.18; transform: scale(0.95); }
+    100% { opacity: 0.56; transform: scale(1.06); }
+}
+
+@keyframes sirenBlue {
+    0%   { opacity: 0.56; transform: scale(1.06); }
+    100% { opacity: 0.18; transform: scale(0.95); }
+}
+
+.busted-band {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    padding: 34px 24px 36px;
+    background: linear-gradient(
+        180deg,
+        rgba(8, 11, 19, 0.0) 0%,
+        rgba(8, 11, 19, 0.82) 18%,
+        rgba(8, 11, 19, 0.88) 50%,
+        rgba(8, 11, 19, 0.82) 82%,
+        rgba(8, 11, 19, 0.0) 100%
+    );
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.busted-hairline {
+    width: min(560px, 72vw);
+    height: 2px;
+    background: linear-gradient(
+        90deg,
+        rgba(239, 68, 68, 0.0) 0%,
+        rgba(239, 68, 68, 0.92) 32%,
+        rgba(255, 255, 255, 0.85) 50%,
+        rgba(59, 130, 246, 0.92) 68%,
+        rgba(59, 130, 246, 0.0) 100%
+    );
+    opacity: 0.85;
+}
+
+.busted-kicker {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: rgba(203, 213, 225, 0.9);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.busted-title {
+    font-size: clamp(64px, 8.2vw, 116px);
+    font-weight: 900;
+    line-height: 0.95;
+    letter-spacing: 0.14em;
+    padding-left: 0.14em;
+    text-transform: uppercase;
+    background: linear-gradient(180deg, #ffffff 10%, #dbeafe 68%, #93c5fd 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 8px 26px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 22px rgba(59, 130, 246, 0.35));
+    transform: scale(1.16);
+    opacity: 0;
+    transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease;
+}
+
+.busted-overlay.visible .busted-title {
+    transform: scale(1.0);
+    opacity: 1;
+}
+
+.busted-station {
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #f8fafc;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.55s ease 0.22s, transform 0.55s ease 0.22s;
+}
+
+.busted-overlay.visible .busted-station {
+    opacity: 0.95;
+    transform: translateY(0);
+}

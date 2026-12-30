@@ -322,8 +322,13 @@ CreateThread(function()
         local pid     = PlayerId()
         local now     = GetGameTimer()
 
-        -- Standby when real player cops are handling calls, player is dead, or not wanted
-        if copMode ~= 'npc' or wanted.stars <= 0 or wanted.state == 'none' or IsEntityDead(ped) or IsPedFatallyInjured(ped) then
+        -- Standby when busted cutscene is playing, real player cops are handling calls, dead, or not wanted
+        if (GemPoliceClient.IsBusting and GemPoliceClient.IsBusting())
+            or copMode ~= 'npc'
+            or wanted.stars <= 0
+            or wanted.state == 'none'
+            or IsEntityDead(ped)
+            or IsPedFatallyInjured(ped) then
             disengageVanillaCops()
             Wait(650)
             goto continue_vanilla

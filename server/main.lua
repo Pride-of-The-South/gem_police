@@ -323,6 +323,22 @@ RegisterNetEvent('gem_police:requestClearWanted', function()
     ClearWanted(source)
 end)
 
+-- Hook fired when a suspect completes the BUSTED arrest sequence and arrives at a station for processing
+RegisterNetEvent('gem_police:playerBusted', function(stationName, stars)
+    local src = source
+    ClearWanted(src)
+    local info = {
+        source  = src,
+        station = tostring(stationName or 'Mission Row PD'),
+        stars   = math.max(1, math.min(5, math.floor(tonumber(stars) or 1))),
+        time    = os.time(),
+    }
+    TriggerEvent('gem_police:suspectBusted', info)
+    print(('^4[gem_police]^7 Suspect %s busted (%d★) -> booked at %s for processing'):format(
+        GetPlayerName(src) or tostring(src), info.stars, info.station
+    ))
+end)
+
 RegisterNetEvent('gem_police:registerUnit', function(pursuitId, unitInfo)
     local src = source
     local p = pursuits[pursuitId]
