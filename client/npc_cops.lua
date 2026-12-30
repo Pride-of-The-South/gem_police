@@ -215,16 +215,21 @@ local function configureCopPed(cop, stars, isHeliCrew)
     SetPedCombatAttributes(cop, 2, isLethal)   -- Drive-bys only when lethal authorized
     SetPedCombatAttributes(cop, 1, true)       -- Can use vehicles
     SetPedCombatAbility(cop, isLethal and 2 or 1)
-    SetPedCombatRange(cop, isLethal and 1 or 0)
-    SetPedAccuracy(cop, isLethal and (Config.CopLethalAccuracy or 35) or (Config.CopNonLethalAccuracy or 22))
-    SetPedShootRate(cop, isLethal and (Config.CopLethalShootRate or 155) or (Config.CopNonLethalShootRate or 85))
-    SetPedFiringPattern(cop, isLethal and `FIRING_PATTERN_BURST_FIRE` or `FIRING_PATTERN_SINGLE_SHOT`)
-    SetPedCanSwitchWeapon(cop, true)
+    SetPedCombatMovement(cop, 2)
+    SetPedCombatRange(cop, 1)
+    SetPedAccuracy(cop, isLethal and (Config.CopLethalAccuracy or 35) or (Config.CopNonLethalAccuracy or 34))
+    SetPedShootRate(cop, isLethal and (Config.CopLethalShootRate or 155) or (Config.CopNonLethalShootRate or 200))
+    if isLethal then
+        SetPedFiringPattern(cop, `FIRING_PATTERN_BURST_FIRE`)
+    end
+    SetPedCanSwitchWeapon(cop, isLethal)
     if not isLethal and not isHeliCrew then
+        local taser = Config.NonLethalWeapon or `WEAPON_STUNGUN`
         RemoveAllPedWeapons(cop, true)
-        GiveWeaponToPed(cop, Config.NonLethalBackupWeapon or `WEAPON_NIGHTSTICK`, 1, false, false)
-        GiveWeaponToPed(cop, Config.NonLethalWeapon or `WEAPON_STUNGUN`, 100, false, true)
-        SetCurrentPedWeapon(cop, Config.NonLethalWeapon or `WEAPON_STUNGUN`, true)
+        GiveWeaponToPed(cop, taser, 100, false, true)
+        SetCurrentPedWeapon(cop, taser, true)
+        SetPedInfiniteAmmo(cop, true, taser)
+        SetPedInfiniteAmmoClip(cop, true)
     end
     if not isHeliCrew then
         SetDriverAbility(cop, 1.0)

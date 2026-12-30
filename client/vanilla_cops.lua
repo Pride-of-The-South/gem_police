@@ -60,6 +60,7 @@ local LETHAL_COP_WEAPONS = {
     `WEAPON_CARBINERIFLE`,
     `WEAPON_SMG`,
     `WEAPON_HEAVYPISTOL`,
+    `WEAPON_NIGHTSTICK`,
 }
 
 local function copHasLethalWeapon(cop)
@@ -71,12 +72,19 @@ local function copHasLethalWeapon(cop)
     return false
 end
 
--- Swap patrol officers to Tasers/Nightsticks at low stars and chill out GTA's instant laser-beam AI!
+local function stripLethalWeapons(cop)
+    for i = 1, #LETHAL_COP_WEAPONS do
+        if HasPedGotWeapon(cop, LETHAL_COP_WEAPONS[i], false) then
+            RemoveWeaponFromPed(cop, LETHAL_COP_WEAPONS[i])
+        end
+    end
+end
+
+-- Swap patrol officers cleanly to Tasers at low stars without interrupting movement/draw anims!
 local function tuneVanillaCops(isLethal, stars)
     local peds = GetGamePool('CPed')
     local pPos = GetEntityCoords(PlayerPedId())
     local nonLethalWep = Config.NonLethalWeapon or `WEAPON_STUNGUN`
-    local backupWep    = Config.NonLethalBackupWeapon or `WEAPON_NIGHTSTICK`
     local seen = {}
 
     for i = 1, #peds do
@@ -90,43 +98,55 @@ local function tuneVanillaCops(isLethal, stars)
                         NetworkRequestControlOfEntity(cop)
                     end
                 else
-                    local prevMode = tunedCops[cop]
+                    local state = tunedCops[cop]
                     if not isLethal then
-                        local inVeh  = IsPedInAnyVehicle(cop, false)
-                        local curWep = GetSelectedPedWeapon(cop)
-                        local needsSwap = (prevMode ~= 'nonlethal')
-                            or copHasLethalWeapon(cop)
-                            or (not inVeh and curWep ~= nonLethalWep and curWep ~= backupWep)
-                        if needsSwap then
-                            RemoveAllPedWeapons(cop, true)
-                            GiveWeaponToPed(cop, backupWep, 1, false, false)
-                            GiveWeaponToPed(cop, nonLethalWep, 100, false, not inVeh)
+                        local inVeh    = IsPedInAnyVehicle(cop, false)
+                        local hasTaser = HasPedGotWeapon(cop, nonLethalWep, false)
+                        local hasGun   = copHasLethalWeapon(cop)
+
+                        if not state or state.mode ~= 'nonlethal' or hasGun or not hasTaser then
+                            -- Strip ONLY lethal guns (NEVER call RemoveAllPedWeapons in a loop!)
+                            stripLethalWeapons(cop)
+                            if not hasTaser then
+                                GiveWeaponToPed(cop, nonLethalWep, 100, false, not inVeh)
+                            end
+                            SetPedInfiniteAmmo(cop, true, nonLethalWep)
+                            SetPedInfiniteAmmoClip(cop, true)
+                            SetPedCanSwitchWeapon(cop, false)      -- Stops AI oscillating unarmed <-> taser!
+                            SetPedCombatAttributes(cop, 0, false)  -- Advance instead of camping behind cover
+                            SetPedCombatAttributes(cop, 2, false)  -- No drive-by shooting from cruisers
+                            SetPedCombatAttributes(cop, 5, true)   -- Engage armed/unarmed suspects
+                            SetPedCombatAttributes(cop, 46, true)  -- Always pursue/fight
+                            SetPedCombatMovement(cop, 2)           -- CM_WillAdvance: sprint cleanly toward suspect
+                            SetPedCombatRange(cop, 1)              -- CR_Medium: fire taser naturally in range
+                            SetPedAccuracy(cop, Config.CopNonLethalAccuracy or 34)
+                            SetPedShootRate(cop, Config.CopNonLethalShootRate or 200)
                             if not inVeh then
                                 SetCurrentPedWeapon(cop, nonLethalWep, true)
                             end
-                            SetPedInfiniteAmmo(cop, true, nonLethalWep)
-                            SetPedCombatAttributes(cop, 2, false)  -- No drive-by gunfire from cruisers
-                            SetPedCombatAttributes(cop, 46, true)
-                            SetPedCombatRange(cop, 0)              -- Close range (~10-14m) instead of sniping
-                            SetPedAccuracy(cop, Config.CopNonLethalAccuracy or 22)
-                            SetPedShootRate(cop, Config.CopNonLethalShootRate or 85)
-                            SetPedFiringPattern(cop, `FIRING_PATTERN_SINGLE_SHOT`)
-                            tunedCops[cop] = 'nonlethal'
+                            tunedCops[cop] = { mode = 'nonlethal', drawnOnFoot = not inVeh }
+                        elseif not inVeh and not state.drawnOnFoot then
+                            -- Cop just exited patrol car -> draw taser ONCE cleanly without resetting anims
+                            SetCurrentPedWeapon(cop, nonLethalWep, true)
+                            state.drawnOnFoot = true
                         end
-                    elseif prevMode ~= 'lethal' then
-                        if prevMode == 'nonlethal' then
+                    elseif not state or state.mode ~= 'lethal' then
+                        if state and state.mode == 'nonlethal' then
                             -- Upgrade previously taser-armed officers back to service firearms
-                            RemoveAllPedWeapons(cop, true)
+                            RemoveWeaponFromPed(cop, nonLethalWep)
                             local lethalWep = ((stars or 3) >= 4) and `WEAPON_CARBINERIFLE` or `WEAPON_COMBATPISTOL`
                             GiveWeaponToPed(cop, lethalWep, 180, false, true)
                             SetCurrentPedWeapon(cop, lethalWep, true)
                         end
+                        SetPedCanSwitchWeapon(cop, true)
+                        SetPedCombatAttributes(cop, 0, true)
                         SetPedCombatAttributes(cop, 2, (stars or 3) >= 3)
+                        SetPedCombatMovement(cop, 2)
                         SetPedCombatRange(cop, 1)
                         SetPedAccuracy(cop, Config.CopLethalAccuracy or 35)
                         SetPedShootRate(cop, Config.CopLethalShootRate or 155)
                         SetPedFiringPattern(cop, `FIRING_PATTERN_BURST_FIRE`)
-                        tunedCops[cop] = 'lethal'
+                        tunedCops[cop] = { mode = 'lethal', drawnOnFoot = true }
                     end
                 end
             end

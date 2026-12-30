@@ -46,15 +46,15 @@ Config.Busted = {
     arrestSearchDist = 26.0,  -- Distance (m) within which the nearest officer rushes in to arrest
     bustDist         = 2.65,  -- Distance (m) at which the officer grabs & handcuffs you
     cornerBustSec    = 2.8,   -- Seconds standing cornered/stationary beside an officer before arrest
-    bustedHoldMs     = 3400,  -- How long the custom BUSTED screen stays visible before station TP
+    bustedHoldMs     = 5000,  -- How long the custom BUSTED screen stays visible before station TP (5s)
 }
 Config.LethalEscalatesOnShots = true  -- Shooting a firearm near cops authorizes lethal force
 Config.LethalShotDetectDist   = 80.0  -- Distance (m) to cops for gunfire to escalate force
 
 -- Calmed combat tuning (prevents instant laser-beam mag dumping on arrival)
-Config.CopNonLethalAccuracy   = 22    -- Calm taser accuracy (0-100)
+Config.CopNonLethalAccuracy   = 34    -- Fair taser accuracy (0-100)
 Config.CopLethalAccuracy      = 35    -- Fair gunfight accuracy at 3★+ / lethal
-Config.CopNonLethalShootRate  = 85    -- Slower taser cadence (prevents chain-tazing)
+Config.CopNonLethalShootRate  = 200   -- Responsive taser trigger (stun gun has its own native recharge)
 Config.CopLethalShootRate     = 155   -- Realistic burst cadence when lethal is authorized
 Config.CopWantedDifficulty    = {     -- Scales Rockstar native dispatch aggression (0.0-1.0)
     [1] = 0.20,
