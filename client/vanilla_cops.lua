@@ -118,9 +118,9 @@ local function tuneVanillaCops(isLethal, stars)
                             SetPedCombatAttributes(cop, 5, true)   -- Engage armed/unarmed suspects
                             SetPedCombatAttributes(cop, 46, true)  -- Always pursue/fight
                             SetPedCombatMovement(cop, 2)           -- CM_WillAdvance: sprint cleanly toward suspect
-                            SetPedCombatRange(cop, 1)              -- CR_Medium: fire taser naturally in range
+                            SetPedCombatRange(cop, 0)              -- CR_Near: close into ~6-8m stun-gun range!
                             SetPedAccuracy(cop, Config.CopNonLethalAccuracy or 34)
-                            SetPedShootRate(cop, Config.CopNonLethalShootRate or 200)
+                            SetPedShootRate(cop, Config.CopNonLethalShootRate or 240)
                             if not inVeh then
                                 SetCurrentPedWeapon(cop, nonLethalWep, true)
                             end

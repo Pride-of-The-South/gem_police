@@ -11,9 +11,37 @@
 --      teleports suspect to nearest station booking entrance for processing.
 -- =============================================================================
 
-local arrestCam      = nil
-local activeBustCop  = nil
-local spawnedTempCop = false
+local arrestCam       = nil
+local activeBustCop   = nil
+local spawnedTempCop  = false
+local movingInCop     = 0
+local heldBackupCops  = {} -- [cop] = true
+
+local function releaseMovingInCop()
+    if movingInCop ~= 0 and DoesEntityExist(movingInCop) then
+        if NetworkHasControlOfEntity(movingInCop) then
+            SetBlockingOfNonTemporaryEvents(movingInCop, false)
+            SetPedMoveRateOverride(movingInCop, 1.0)
+            local taser = Config.NonLethalWeapon or `WEAPON_STUNGUN`
+            if HasPedGotWeapon(movingInCop, taser, false) then
+                SetCurrentPedWeapon(movingInCop, taser, true)
+            end
+            ClearPedTasks(movingInCop)
+            SetEntityAsNoLongerNeeded(movingInCop)
+        end
+    end
+    movingInCop = 0
+end
+
+local function releaseHeldBackupCops()
+    for cop in pairs(heldBackupCops) do
+        if DoesEntityExist(cop) and NetworkHasControlOfEntity(cop) then
+            SetBlockingOfNonTemporaryEvents(cop, false)
+            ClearPedTasks(cop)
+        end
+        heldBackupCops[cop] = nil
+    end
+end
 
 local function loadAnimDict(dict, timeoutMs)
     RequestAnimDict(dict)
@@ -75,17 +103,39 @@ local function taskOfficerMoveIn(cop, suspectPed)
     if not cop or cop == 0 or not DoesEntityExist(cop) or IsEntityDead(cop) then return end
     if not NetworkHasControlOfEntity(cop) then
         NetworkRequestControlOfEntity(cop)
+        if not NetworkHasControlOfEntity(cop) then return end
     end
-    if not NetworkHasControlOfEntity(cop) then return end
 
     local veh = GetVehiclePedIsIn(cop, false)
     if veh ~= 0 and DoesEntityExist(veh) then
+        SetEntityAsMissionEntity(cop, true, true)
+        SetBlockingOfNonTemporaryEvents(cop, true)
         TaskLeaveVehicle(cop, veh, 256)
+        movingInCop = cop
         return
     end
 
-    SetPedMoveRateOverride(cop, 1.15)
-    TaskGoToEntity(cop, suspectPed, -1, 0.90, 2.6, 0.0, 0)
+    local firstAssign = (movingInCop ~= cop)
+    if firstAssign then
+        if movingInCop ~= 0 and movingInCop ~= cop then
+            releaseMovingInCop()
+        end
+        movingInCop = cop
+        SetEntityAsMissionEntity(cop, true, true)
+        -- Block Rockstar's vanilla combat AI from overriding our sprint-in-to-arrest task!
+        SetBlockingOfNonTemporaryEvents(cop, true)
+        ClearPedTasks(cop)
+        -- Lower weapon briefly so GTA actually lets the officer FULL-SPRINT instead of slow-aim-walking!
+        SetCurrentPedWeapon(cop, `WEAPON_UNARMED`, true)
+        pcall(PlayPedAmbientSpeechNative, cop, 'STOP_ON_FOOT_MEGAPHONE', 'SPEECH_PARAMS_FORCE_SHOUTED')
+    end
+
+    SetPedMoveRateOverride(cop, 1.25)
+    -- Only re-issue GoTo if the ped isn't already actively running the GoToEntity task (0x4924437D)
+    local st = GetScriptTaskStatus(cop, 0x4924437D)
+    if firstAssign or (st ~= 0 and st ~= 1) then
+        TaskGoToEntity(cop, suspectPed, -1, 0.75, 3.0, 0.0, 0)
+    end
 end
 
 local function taskBackupCopsHoldFire(assignedCop, suspectPed, origin)
@@ -94,13 +144,24 @@ local function taskBackupCopsHoldFire(assignedCop, suspectPed, origin)
         local cop = peds[i]
         if cop ~= assignedCop and DoesEntityExist(cop) and not IsEntityDead(cop) and not IsPedAPlayer(cop) and GetPedType(cop) == 6 then
             if not IsPedInAnyVehicle(cop, false) and #(GetEntityCoords(cop) - origin) <= 16.0 and NetworkHasControlOfEntity(cop) then
-                TaskAimGunAtEntity(cop, suspectPed, 1200, false)
+                if not heldBackupCops[cop] then
+                    heldBackupCops[cop] = true
+                    SetBlockingOfNonTemporaryEvents(cop, true)
+                    ClearPedTasks(cop)
+                    TaskAimGunAtEntity(cop, suspectPed, 5000, false)
+                end
             end
         end
     end
 end
 
 local function cleanupArrestScene(restoreFade)
+    releaseHeldBackupCops()
+    if movingInCop ~= 0 and movingInCop ~= activeBustCop then
+        releaseMovingInCop()
+    else
+        movingInCop = 0
+    end
     SendNUIMessage({ action = 'busted', show = false })
     ClearTimecycleModifier()
 
@@ -187,6 +248,12 @@ local function startBustedSequence(arrestingCop)
     if GemPoliceClient.IsBusting and GemPoliceClient.IsBusting() then return end
     if GemPoliceClient.SetBusting then
         GemPoliceClient.SetBusting(true)
+    end
+    releaseHeldBackupCops()
+    if movingInCop ~= 0 and movingInCop ~= arrestingCop then
+        releaseMovingInCop()
+    else
+        movingInCop = 0
     end
 
     local ped = PlayerPedId()
@@ -365,10 +432,11 @@ local function startBustedSequence(arrestingCop)
 end
 
 -- =============================================================================
--- ARREST MONITOR LOOP (TASED -> COP MOVES IN -> BUSTED! | 0.00 ms IDLE)
+-- ARREST MONITOR LOOP (TASED -> COP SPRINTS IN -> BUSTED! | 0.00 ms IDLE)
 -- =============================================================================
 CreateThread(function()
     local stunnedUntil   = 0
+    local stunnedPos     = nil
     local assignedCop    = 0
     local lastMoveTaskAt = 0
     local corneredSince  = 0
@@ -388,19 +456,34 @@ CreateThread(function()
             or IsEntityDead(ped)
             or IsPedFatallyInjured(ped) then
             stunnedUntil  = 0
+            stunnedPos    = nil
             assignedCop   = 0
             corneredSince = 0
+            releaseMovingInCop()
+            releaseHeldBackupCops()
             Wait(500)
             goto continue_bust
         end
 
         local now = GetGameTimer()
         local pPos = GetEntityCoords(ped)
-        local isStunned = IsPedBeingStunned(ped, 0)
+        local isStunned = IsPedBeingStunned(ped, 0) or IsPedRagdoll(ped)
 
-        -- 1. Player just got tased! Open arrest window & dispatch closest officer to move in!
-        if isStunned then
+        -- 1. Player just got tased! Open arrest window & dispatch closest officer to SPRINT IN!
+        if IsPedBeingStunned(ped, 0) then
+            if stunnedUntil < now then
+                stunnedPos = pPos
+            end
             stunnedUntil = now + (bCfg.stunWindowMs or 6200)
+        end
+
+        -- If suspect recovered from stun and bolted > 4m away, cancel rush-in and release cops back to chase!
+        if stunnedUntil > 0 and not isStunned and stunnedPos and #(pPos - stunnedPos) > 4.0 then
+            stunnedUntil = 0
+            stunnedPos   = nil
+            assignedCop  = 0
+            releaseMovingInCop()
+            releaseHeldBackupCops()
         end
 
         if now <= stunnedUntil then
@@ -412,19 +495,29 @@ CreateThread(function()
                 local dist = #(GetEntityCoords(assignedCop) - pPos)
                 if dist <= (bCfg.bustDist or 2.65) and not IsPedInAnyVehicle(assignedCop, false) then
                     stunnedUntil  = 0
+                    stunnedPos    = nil
                     corneredSince = 0
                     local bustCop = assignedCop
                     assignedCop   = 0
                     startBustedSequence(bustCop)
                     goto continue_bust
-                elseif (now - lastMoveTaskAt) >= 750 then
+                elseif (now - lastMoveTaskAt) >= 400 then
                     lastMoveTaskAt = now
                     taskOfficerMoveIn(assignedCop, ped)
-                    taskBackupCopsHoldFire(assignedCop, ped, pPos)
+                    if isStunned then
+                        taskBackupCopsHoldFire(assignedCop, ped, pPos)
+                    else
+                        releaseHeldBackupCops()
+                    end
                 end
             end
         else
+            if movingInCop ~= 0 or next(heldBackupCops) ~= nil then
+                releaseMovingInCop()
+                releaseHeldBackupCops()
+            end
             assignedCop = 0
+            stunnedPos  = nil
 
             -- 2. Cornered / stationary on foot right next to an officer -> officer arrests you
             if not IsPedInAnyVehicle(ped, false) and GetEntitySpeed(ped) < 0.85 then
@@ -451,6 +544,8 @@ end)
 
 AddEventHandler('onResourceStop', function(res)
     if res ~= GetCurrentResourceName() then return end
+    releaseMovingInCop()
+    releaseHeldBackupCops()
     if GemPoliceClient.IsBusting and GemPoliceClient.IsBusting() then
         cleanupArrestScene(true)
     end
